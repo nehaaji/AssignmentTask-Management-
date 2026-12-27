@@ -1,23 +1,20 @@
-# cloud-based task management system 
+# assignment task manager system 
 
- hi, this is a web application that is used to simplify task management and improve team collab through a centralized platform. 
+ hi, this is a web application that is used to make school orginization easy by being able to implement courses, add assignments, list them based on high/low priority, and track in progress / completed assignments
 
 ## tech used 
 
 ### frontend 
-- React.js 
-- JavaScript
-- Tailwind CSS
-- Redux Toolkit
-- Vite 
+- CSS
+- HTML
+- Javascript 
 
 ### backend 
-- Node.js
-- Express.js 
+- Python
+- Flask
 
 ### database + storage
-- MongoDB Atlas
-- Firebase storage 
+- SQLite
 
 ### Development tools 
 - VS Code

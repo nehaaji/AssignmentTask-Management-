@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+
+<html>
+<head>
+    <title>Task Manager</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+<h1>task manager</h1>
+<p>keep your assignments in check!</p>
+
+<h2>add assignment &lt;3</h2>
+
+<form action="/add" method="POST">
+
+    <label>Assignment Name</label>
+    <input type="text" id="assignmentInput" name="assignmentInput" placeholder="Enter assignment name" required>
+
+    <label>Course Name</label>
+    <input type="text" id="courseInput" name="courseInput" placeholder="Enter course name" required>
+
+    <label>Due Date</label>
+    <input type="date" id="dueDateInput" name="dueDateInput" required>
+
+    <label>Priority</label>
+    <select id="priorityInput" name="priorityInput">
+        <option value="high">High</option>
+        <option value="medium">Medium</option>
+        <option value="low">Low</option>
+    </select>
+
+    <button type="submit">Add Assignment</button>
+
+</form>
+<h2>my assignments!</h2>
+
+<table>
+    <tr>
+        <th>Assignment</th>
+        <th>Course</th>
+        <th>Due Date</th>
+        <th>Priority</th>
+        <th>Status</th>
+        <th>Actions</th>
+    </tr>
+
+    {% for assignment in assignments %}
+    <tr>
+        <td>{{ assignment[1] }}</td>
+        <td>{{ assignment[2] }}</td>
+        <td>{{ assignment[3] }}</td>
+        <td>{{ assignment[4] }}</td>
+        <td>{{ assignment[5] }}</td>
+
+        <td>
+            <form action="/complete/{{ assignment[0] }}" method="POST">
+                <button type="submit" class="complete-button">
+                    Complete
+                </button>
+            </form>
+
+            <form action="/delete/{{ assignment[0] }}" method="POST">
+                <button type="submit" class="delete-button">
+                    Delete
+                </button>
+            </form>
+        </td>
+    </tr>
+    {% endfor %}
+</table>
+</body>
+</html>
