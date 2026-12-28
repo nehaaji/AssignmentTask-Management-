@@ -1,74 +1,528 @@
 <!DOCTYPE html>
+<html lang="en">
 
-<html>
 <head>
-    <title>Task Manager</title>
+    <!-- Page settings, fonts and stylesheet -->
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+
+    <title>Planit · Student task manager</title>
+
+    <link rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 
-<body>
+<body data-user="{{ g.user.id }}">
 
-<h1>task manager</h1>
-<p>keep your assignments in check!</p>
+    # used for the focus timer and other features 
 
-<h2>add assignment &lt;3</h2>
+    {# Reusable form helpers. Flask uses the CSRF token to protect form submissions. #}
+    {% macro token() %}
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% endmacro %}
 
-<form action="/add" method="POST">
+    {% macro status_form(task, status, label) %}
+        <form method="post" action="/status/{{ task.id }}">
+            {{ token() }}
+            <input type="hidden" name="status" value="{{ status }}">
+            <button class="small" type="submit">{{ label }}</button>
+        </form>
+    {% endmacro %}
 
-    <label>Assignment Name</label>
-    <input type="text" id="assignmentInput" name="assignmentInput" placeholder="Enter assignment name" required>
+    <!-- Sidebar navigation -->
+    <aside class="sidebar">
+        <a class="brand" href="#overview">planit<span>.</span></a>
 
-    <label>Course Name</label>
-    <input type="text" id="courseInput" name="courseInput" placeholder="Enter course name" required>
+        <nav aria-label="Main navigation">
+            <a href="#overview">Overview</a>
+            <a href="#assignments">Assignments</a>
+            <a href="#board">Kanban board</a>
+            <a href="#calendar">Calendar</a>
+            <a href="#analytics">Analytics</a>
+            <a href="#focus">Focus timer</a>
+            <a href="#activity">Activity</a>
+            <a href="#trash">Trash</a>
+        </nav>
 
-    <label>Due Date</label>
-    <input type="date" id="dueDateInput" name="dueDateInput" required>
+        <div class="sidebar-bottom">
+            <button id="themeButton" type="button" aria-pressed="false">Dark mode</button>
 
-    <label>Priority</label>
-    <select id="priorityInput" name="priorityInput">
-        <option value="high">High</option>
-        <option value="medium">Medium</option>
-        <option value="low">Low</option>
-    </select>
-
-    <button type="submit">Add Assignment</button>
-
-</form>
-<h2>my assignments!</h2>
-
-<table>
-    <tr>
-        <th>Assignment</th>
-        <th>Course</th>
-        <th>Due Date</th>
-        <th>Priority</th>
-        <th>Status</th>
-        <th>Actions</th>
-    </tr>
-
-    {% for assignment in assignments %}
-    <tr>
-        <td>{{ assignment[1] }}</td>
-        <td>{{ assignment[2] }}</td>
-        <td>{{ assignment[3] }}</td>
-        <td>{{ assignment[4] }}</td>
-        <td>{{ assignment[5] }}</td>
-
-        <td>
-            <form action="/complete/{{ assignment[0] }}" method="POST">
-                <button type="submit" class="complete-button">
-                    Complete
-                </button>
+            <form method="post" action="/logout">
+                {{ token() }}
+                <button class="wide">Sign out</button>
             </form>
 
-            <form action="/delete/{{ assignment[0] }}" method="POST">
-                <button type="submit" class="delete-button">
-                    Delete
+            <small>{{ g.user.username }}</small>
+        </div>
+    </aside>
+
+    <main class="workspace">
+
+        <!-- Dashboard header -->
+        <header id="overview" class="topbar">
+            <div>
+                <p class="muted eyebrow">YOUR STUDY SPACE</p>
+                <h1>My workspace</h1>
+                <p class="muted">Keep your assignments in check.</p>
+            </div>
+
+            <a href="#assignment-form" class="primary">+ New assignment</a>
+        </header>
+
+        <!-- Summary cards: totals are calculated in Python -->
+        {% set statistics = [
+            ('Total', tasks|length),
+            ('Pending', counts.pending),
+            ('In progress', counts['in progress']),
+            ('Completed', counts.completed),
+            ('Overdue', overdue)
+        ] %}
+
+        <section class="stats" aria-label="Assignment statistics">
+            {% for label, number in statistics %}
+                <article class="stat panel">
+                    <span>{{ label }}</span>
+                    <strong>{{ number }}</strong>
+                </article>
+            {% endfor %}
+        </section>
+
+        <!-- Completion progress and upcoming deadlines -->
+        <section class="split">
+            <article class="panel progress-panel">
+                <h2>Completion progress</h2>
+
+                <div class="progress-heading">
+                    <strong>{{ progress }}%</strong>
+                    <span class="muted">{{ counts.completed }} of {{ tasks|length }} done</span>
+                </div>
+
+                <progress value="{{ progress }}" max="100"></progress>
+            </article>
+
+            <article class="panel">
+                <h2>Upcoming deadlines</h2>
+
+                {% for task in upcoming %}
+                    <div class="deadline">
+                        <div>
+                            <strong>{{ task.assignment }}</strong>
+                            <small>{{ task.course }}</small>
+                        </div>
+                        <span class="pill high">{{ task.alert }}</span>
+                    </div>
+                {% else %}
+                    <p class="muted">Nothing due in the next seven days.</p>
+                {% endfor %}
+            </article>
+        </section>
+
+        <!-- Add or edit an assignment using the same form -->
+        <section id="assignment-form" class="panel">
+            <div class="section-heading">
+                <h2>{{ 'Edit assignment' if edit_task else 'Add assignment' }}</h2>
+
+                {% if edit_task %}
+                    <a href="/#assignment-form">Cancel</a>
+                {% endif %}
+            </div>
+
+            {# Choose the correct Flask route and fill in existing values when editing. #}
+            <form class="task-form" method="post"
+                  action="{{ '/edit/' ~ edit_task.id if edit_task else '/add' }}">
+
+                {{ token() }}
+
+                <div>
+                    <label for="assignmentInput">Assignment</label>
+                    <input id="assignmentInput" name="assignmentInput"
+                           value="{{ edit_task.assignment if edit_task else '' }}"
+                           placeholder="e.g. Chapter 2 homework" maxlength="150" required>
+                </div>
+
+                <div>
+                    <label for="courseInput">Course</label>
+                    <input id="courseInput" name="courseInput"
+                           value="{{ edit_task.course if edit_task else '' }}"
+                           placeholder="e.g. Discrete math" maxlength="100" required>
+                </div>
+
+                <div>
+                    <label for="dueDateInput">Deadline</label>
+                    <input type="date" id="dueDateInput" name="dueDateInput"
+                           value="{{ edit_task.deadline if edit_task else '' }}" required>
+                </div>
+
+                <div>
+                    <label for="priorityInput">Priority</label>
+
+                    {# New assignments default to medium priority. #}
+                    {% set selected_priority = edit_task.priority if edit_task else 'medium' %}
+
+                    <select id="priorityInput" name="priorityInput">
+                        {% for priority in ['low', 'medium', 'high'] %}
+                            <option value="{{ priority }}" {% if selected_priority == priority %}selected{% endif %}>{{ priority|title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="full">
+                    <label for="notes">Notes / instructions</label>
+                    <textarea id="notes" name="notes" rows="3" maxlength="3000"
+                              placeholder="What do you need to remember?">{{ edit_task.notes if edit_task else '' }}</textarea>
+                </div>
+
+                <button class="primary" type="submit">
+                    {{ 'Save changes' if edit_task else 'Add assignment' }}
                 </button>
             </form>
-        </td>
-    </tr>
-    {% endfor %}
-</table>
+        </section>
+
+        <!-- Assignment list, search, filters and export -->
+        <section id="assignments" class="panel">
+            <div class="section-heading">
+                <h2>Assignments</h2>
+                <a class="secondary" href="/export">Export CSV</a>
+            </div>
+
+            <!-- JavaScript uses these controls to filter and sort the table. -->
+            <div class="filters">
+                <input type="search" id="searchInput"
+                       placeholder="Search assignments or courses"
+                       aria-label="Search assignments">
+
+                <select id="priorityFilter" aria-label="Priority">
+                    <option value="all">All priorities</option>
+                    {% for priority in ['high', 'medium', 'low'] %}
+                        <option value="{{ priority }}">{{ priority|title }}</option>
+                    {% endfor %}
+                </select>
+
+                <select id="statusFilter" aria-label="Status">
+                    <option value="all">All statuses</option>
+                    {% for status in ['pending', 'in progress', 'completed'] %}
+                        <option value="{{ status }}">{{ status|title }}</option>
+                    {% endfor %}
+                </select>
+
+                <select id="courseFilter" aria-label="Course">
+                    <option value="">All courses</option>
+                    {% for course in courses|sort %}
+                        <option value="{{ course }}">{{ course }}</option>
+                    {% endfor %}
+                </select>
+
+                <select id="sortSelect" aria-label="Sort assignments">
+                    <option value="date">Deadline ↑</option>
+                    <option value="date-desc">Deadline ↓</option>
+                    <option value="priority">Priority</option>
+                    <option value="course">Course</option>
+                    <option value="name">Assignment</option>
+                </select>
+            </div>
+
+            <!-- Each assignment from SQLite becomes one table row. -->
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Assignment</th>
+                            <th>Course</th>
+                            <th>Deadline</th>
+                            <th>Priority</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="taskRows">
+                        {% for task in tasks %}
+
+                            {# Data attributes give JavaScript access to assignment information. #}
+                            <tr id="task-{{ task.id }}"
+                                data-task
+                                data-id="{{ task.id }}"
+                                data-title="{{ task.assignment }}"
+                                data-course="{{ task.course }}"
+                                data-deadline="{{ task.deadline }}"
+                                data-priority="{{ task.priority }}"
+                                data-status="{{ task.status }}"
+                                data-search="{{ task.assignment }} {{ task.course }} {{ task.notes }}">
+
+                                <td>
+                                    <strong>{{ task.assignment }}</strong>
+
+                                    <!-- Expandable notes and subtasks -->
+                                    <details {% if task.id|string == request.args.get('detail', '') %}open{% endif %}>
+                                        <summary>Notes &amp; subtasks ({{ task.done_subtasks }}/{{ task.subtasks|length }})</summary>
+
+                                        {% if task.notes %}
+                                            <p class="notes">{{ task.notes }}</p>
+                                        {% endif %}
+
+                                        {% for sub in task.subtasks %}
+                                            <div class="subtask">
+                                                <form method="post" action="/subtask/{{ sub.id }}/toggle">
+                                                    {{ token() }}
+                                                    <button type="submit" class="check"
+                                                            aria-label="{{ 'Uncheck' if sub.done else 'Complete' }} {{ sub.title }}">{{ '✓' if sub.done else '○' }}</button>
+                                                </form>
+
+                                                <span class="{{ 'done' if sub.done else '' }}">{{ sub.title }}</span>
+
+                                                <form method="post" action="/subtask/{{ sub.id }}/delete">
+                                                    {{ token() }}
+                                                    <button type="submit" class="small danger" aria-label="Remove subtask">×</button>
+                                                </form>
+                                            </div>
+                                        {% endfor %}
+
+                                        <form class="subtask-form" method="post" action="/subtask/{{ task.id }}/add">
+                                            {{ token() }}
+                                            <input name="title" placeholder="New subtask"
+                                                   aria-label="New subtask" required maxlength="150">
+                                            <button class="small">Add</button>
+                                        </form>
+                                    </details>
+                                </td>
+
+                                <td>
+                                    <span class="course-pill" data-course-color="{{ task.course }}">{{ task.course }}</span>
+                                </td>
+
+                                <td>
+                                    {{ task.deadline }}
+                                    {% if task.alert %}
+                                        <small class="alert">{{ task.alert }}</small>
+                                    {% endif %}
+                                </td>
+
+                                <td>
+                                    <span class="pill {{ task.priority }}">{{ task.priority|title }}</span>
+                                </td>
+
+                                <td>{{ task.status|title }}</td>
+
+                                <!-- Assignment actions -->
+                                <td>
+                                    <div class="actions">
+                                        <a class="small" href="/?edit={{ task.id }}#assignment-form">Edit</a>
+
+                                        {% if task.status == 'pending' %}
+                                            {{ status_form(task, 'in progress', 'Start') }}
+                                        {% endif %}
+
+                                        {% if task.status == 'completed' %}
+                                            {{ status_form(task, 'pending', 'Reopen') }}
+                                        {% else %}
+                                            {{ status_form(task, 'completed', 'Complete') }}
+                                        {% endif %}
+
+                                        <form class="delete-form" method="post" action="/delete/{{ task.id }}">
+                                            {{ token() }}
+                                            <button class="small danger">Delete</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <p id="emptyMessage" class="muted" hidden>No assignments match your filters.</p>
+        </section>
+
+        <!-- Kanban board: group assignments by completion status -->
+        <section id="board" class="panel">
+            <div class="section-heading">
+                <h2>Kanban board</h2>
+                <small class="muted">Drag cards or use their status menus.</small>
+            </div>
+
+            <div class="board">
+                {% for status in ['pending', 'in progress', 'completed'] %}
+                    <div class="board-column" data-column="{{ status }}">
+                        <h3>{{ status|title }} <span>{{ counts[status] }}</span></h3>
+
+                        {% for task in tasks if task.status == status %}
+                            <article class="board-card" draggable="true" data-card="{{ task.id }}">
+                                <strong>{{ task.assignment }}</strong>
+                                <small>{{ task.course }} · {{ task.deadline }}</small>
+                                <span class="pill {{ task.priority }}">{{ task.priority|title }}</span>
+
+                                <form method="post" action="/status/{{ task.id }}" class="board-status">
+                                    {{ token() }}
+
+                                    <select name="status" aria-label="Change status for {{ task.assignment }}" data-board-select>
+                                        {% for option in ['pending', 'in progress', 'completed'] %}
+                                            <option value="{{ option }}" {% if option == status %}selected{% endif %}>{{ option|title }}</option>
+                                        {% endfor %}
+                                    </select>
+
+                                    <button type="submit" class="small">Move</button>
+                                </form>
+                            </article>
+                        {% endfor %}
+                    </div>
+                {% endfor %}
+            </div>
+
+            <p id="boardMessage" class="muted" aria-live="polite"></p>
+        </section>
+
+        <!-- Calendar: JavaScript fills the grid with dates and assignments. -->
+        <section id="calendar" class="panel">
+            <div class="section-heading">
+                <h2>Assignment calendar</h2>
+
+                <div class="calendar-controls">
+                    <button id="previousMonth" aria-label="Previous month">‹</button>
+                    <strong id="calendarTitle"></strong>
+                    <button id="nextMonth" aria-label="Next month">›</button>
+                </div>
+            </div>
+
+            <div class="calendar-wrap">
+                <div class="weekdays">
+                    {% for day in ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] %}
+                        <span>{{ day }}</span>
+                    {% endfor %}
+                </div>
+
+                <div id="calendarGrid" class="calendar-grid"></div>
+            </div>
+        </section>
+
+        <!-- Analytics: visualize assignments by priority, course and completion date. -->
+        <section id="analytics" class="panel">
+            <h2>Analytics</h2>
+
+            <div class="analytics-grid">
+                <div>
+                    <h3>By priority</h3>
+
+                    {% for priority, count in priorities.items() %}
+                        <div class="chart-label">
+                            <span>{{ priority|title }}</span>
+                            <strong>{{ count }}</strong>
+                        </div>
+                        <progress class="{{ priority }}" value="{{ count }}" max="{{ tasks|length or 1 }}"></progress>
+                    {% endfor %}
+                </div>
+
+                <div>
+                    <h3>By course</h3>
+
+                    {% for course, count in courses.items() %}
+                        <div class="chart-label">
+                            <span>{{ course }}</span>
+                            <strong>{{ count }}</strong>
+                        </div>
+                        <progress value="{{ count }}" max="{{ tasks|length or 1 }}"></progress>
+                    {% else %}
+                        <p class="muted">Add assignments to see results.</p>
+                    {% endfor %}
+                </div>
+
+                <div>
+                    <h3>Completed in the last 7 days</h3>
+
+                    {# Scale the chart to the busiest day, avoiding division by zero. #}
+                    {% set max_completed = [1, week|map(attribute='count')|max]|max %}
+
+                    <div class="weekly">
+                        {% for day in week %}
+                            <div class="week-day">
+                                <strong>{{ day.count }}</strong>
+
+                                <div class="week-track">
+                                    <div data-height="{{ day.count / max_completed * 100 }}"></div>
+                                </div>
+
+                                <small title="{{ day.date }}">{{ day.label }}</small>
+                            </div>
+                        {% endfor %}
+                    </div>
+
+                    <small class="muted">Previously completed assignments without a recorded date are not included.</small>
+                </div>
+            </div>
+        </section>
+
+        <!-- Focus timer: timing and session history run in JavaScript. -->
+        <section id="focus" class="panel focus">
+            <div>
+                <h2>Focus timer</h2>
+                <p class="muted">Start a focused study session. Your timer works across page refreshes in this browser.</p>
+
+                <label for="timerMinutes">Session length</label>
+                <select id="timerMinutes">
+                    <option value="15">15 minutes</option>
+                    <option value="25" selected>25 minutes</option>
+                    <option value="45">45 minutes</option>
+                    <option value="60">60 minutes</option>
+                </select>
+            </div>
+
+            <div class="timer">
+                <div id="timerDisplay">25:00</div>
+
+                <div class="timer-buttons">
+                    <button id="timerStart" class="primary">Start</button>
+                    <button id="timerReset">Reset</button>
+                </div>
+
+                <p id="timerMessage" aria-live="polite" class="muted"></p>
+                <small id="sessionCount" class="muted"></small>
+            </div>
+        </section>
+
+        <!-- Activity history: recent changes saved by Flask and SQLite. -->
+        <section id="activity" class="panel">
+            <h2>Recent activity</h2>
+
+            <div class="activity">
+                {% for entry in activity %}
+                    <div>
+                        <span>{{ entry.message }}</span>
+                        <small>{{ entry.created_at|replace('T', ' ') }}</small>
+                    </div>
+                {% else %}
+                    <p class="muted">No activity yet.</p>
+                {% endfor %}
+            </div>
+        </section>
+
+        <!-- Trash: deleted assignments can be restored. -->
+        <section id="trash" class="panel">
+            <h2>Trash</h2>
+
+            {% for task in trash %}
+                <div class="deadline">
+                    <div>
+                        <strong>{{ task.assignment }}</strong>
+                        <small>{{ task.course }} · {{ task.deadline }}</small>
+                    </div>
+
+                    <form method="post" action="/restore/{{ task.id }}">
+                        {{ token() }}
+                        <button class="secondary">Undo deletion / restore</button>
+                    </form>
+                </div>
+            {% else %}
+                <p class="muted">No deleted assignments.</p>
+            {% endfor %}
+        </section>
+
+        <footer>Planit · Student task manager</footer>
+
+    </main>
+
+    <!-- Load JavaScript after the page elements are available. -->
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+
 </body>
 </html>

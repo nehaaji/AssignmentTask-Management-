@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Planit · {{ 'Create account' if register else 'Sign in' }}</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+
+</head>
+<body class="auth-page">
+    <!-- Login and registration screen -->
+    <main class="auth-card panel">
+        <a class="brand" href="/">planit<span>.</span></a>
+        <h1>{{ 'Create your account' if register else 'Welcome back' }}</h1>
+        <p class="muted">Your assignments, deadlines and study plans in one place.</p>
+        <!-- Show any authentication error messages -->
+        {% for message in get_flashed_messages() %}
+            <p class="form-error">{{ message }}</p>
+        {% endfor %}
+
+        <!-- Submit the username and password to Flask -->
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label for="username">Username</label>
+            <input id="username" name="username" autocomplete="username" required minlength="3" maxlength="40">
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" required minlength="8" maxlength="128"
+                   autocomplete="{{ 'new-password' if register else 'current-password' }}">
+            <button class="primary wide" type="submit">{{ 'Create account' if register else 'Sign in' }}</button>
+
+        </form>
+        <!-- Switch between login and registration -->
+        {% if register %}
+            <p class="muted">Already have an account? <a href="/login">Sign in</a></p>
+        {% else %}
+            <p class="muted">New here? <a href="/register">Create an account</a></p>
+        {% endif %}
+        
+    </main>
+</body>
+</html>

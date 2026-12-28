@@ -1,8 +1,9 @@
 venv/
+.venv/
 __pycache__/
+*.pyc
 *.db
+*.db-*
 .env
+.secret_key
 .DS_Store
-node_modules/
-dist/
-
